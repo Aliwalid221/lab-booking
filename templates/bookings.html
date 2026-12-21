@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Bookings{% endblock %}
+{% block content %}
+<h1>Bookings</h1>
+
+<section class="card">
+  <form method="get" class="inline">
+    <label for="student">University ID</label>
+    <input id="student" name="student" value="{{ student }}" placeholder="all students" inputmode="numeric">
+    <label for="date">Date</label>
+    <input id="date" name="date" type="date" value="{{ day.isoformat() if day else '' }}">
+    <button class="btn" type="submit">Filter</button>
+    <a class="btn ghost" href="{{ url_for('bookings') }}">Clear</a>
+  </form>
+
+  {% if rows %}
+  <div class="tablewrap">
+  <table class="table">
+    <thead><tr><th>Date</th><th>Time</th><th>Lab</th><th>Student</th><th>Purpose</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for b in rows %}
+      <tr class="{{ 'dim' if b.status == 'cancelled' }}">
+        <td>{{ b.booking_date.strftime('%a %d %b %Y') }}</td>
+        <td>{{ b.start_time.strftime('%H:%M') }}-{{ b.end_time.strftime('%H:%M') }}</td>
+        <td>{{ b.lab }}</td>
+        <td>{{ b.full_name }}<small>{{ b.university_id }}</small></td>
+        <td>{{ b.purpose or '-' }}</td>
+        <td><span class="badge {{ b.status }}">{{ b.status }}</span></td>
+        <td>
+          {% if b.status == 'confirmed' %}
+          <form method="post" action="{{ url_for('cancel', booking_id=b.id) }}"
+                onsubmit="return confirm('Cancel this booking?');">
+            <button class="btn danger small" type="submit">Cancel</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+    <p class="muted empty">No bookings match. <a href="{{ url_for('book') }}">Book a lab</a>.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Labs{% endblock %}
+{% block content %}
+<h1>Labs</h1>
+<div class="cards">
+  {% for l in labs %}
+  <article class="card lab">
+    <h2>{{ l.name }}</h2>
+    <p class="muted">{{ l.building }}</p>
+    <p><b>{{ l.capacity }}</b> seats &middot; <b>{{ l.upcoming }}</b> upcoming bookings</p>
+    <a class="btn" href="{{ url_for('book', lab_id=l.id) }}">Book this lab</a>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

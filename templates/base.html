@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Lab Booking{% endblock %} | SUTech Labs</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap bar">
+    <a class="brand" href="{{ url_for('dashboard') }}">
+      <span class="logo">L</span> SUTech Lab Booking
+    </a>
+    <nav>
+      <a href="{{ url_for('dashboard') }}" class="{{ 'on' if request.endpoint == 'dashboard' }}">Dashboard</a>
+      <a href="{{ url_for('book') }}" class="{{ 'on' if request.endpoint == 'book' }}">Book a lab</a>
+      <a href="{{ url_for('bookings') }}" class="{{ 'on' if request.endpoint == 'bookings' }}">Bookings</a>
+      <a href="{{ url_for('labs_page') }}" class="{{ 'on' if request.endpoint == 'labs_page' }}">Labs</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="alert {{ category }}" role="alert">{{ message }}</div>
+    {% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="wrap foot">
+  <span>CET322 Cloud Computing project</span>
+  <span class="pod" title="The pod or container that served this page">served by <code>{{ pod }}</code></span>
+</footer>
+</body>
+</html>

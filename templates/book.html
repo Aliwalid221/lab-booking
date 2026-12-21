@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Book a lab{% endblock %}
+{% block content %}
+<h1>Book a lab</h1>
+
+<form method="post" class="card form" novalidate id="bookform">
+  <div class="cols">
+    <div class="field">
+      <label for="university_id">University ID</label>
+      <input id="university_id" name="university_id" inputmode="numeric" maxlength="12"
+             placeholder="e.g. 230102791" value="{{ form.university_id or '' }}" required>
+    </div>
+    <div class="field">
+      <label for="full_name">Full name</label>
+      <input id="full_name" name="full_name" maxlength="100" value="{{ form.full_name or '' }}" required>
+    </div>
+  </div>
+
+  <div class="field">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" maxlength="120" value="{{ form.email or '' }}" required>
+  </div>
+
+  <div class="cols">
+    <div class="field">
+      <label for="lab_id">Lab</label>
+      <select id="lab_id" name="lab_id" required>
+        <option value="">Choose a lab</option>
+        {% for l in labs %}
+          <option value="{{ l.id }}" {{ 'selected' if form.lab_id|string == l.id|string }}>{{ l.name }} ({{ l.capacity }} seats)</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="booking_date">Date</label>
+      <input id="booking_date" name="booking_date" type="date"
+             min="{{ today.isoformat() }}" max="{{ max_date.isoformat() }}"
+             value="{{ form.booking_date or '' }}" required>
+      <small class="muted">Closed on Friday and Saturday. Up to 30 days ahead.</small>
+    </div>
+  </div>
+
+  <fieldset class="field">
+    <legend>Time slot</legend>
+    <div class="slots" id="slots">
+      {% for s in slots %}
+      <label class="slot">
+        <input type="radio" name="slot_id" value="{{ s.id }}" {{ 'checked' if form.slot_id|string == s.id|string }}>
+        <span>{{ s.start_time.strftime('%H:%M') }} - {{ s.end_time.strftime('%H:%M') }}<em></em></span>
+      </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <div class="field">
+    <label for="purpose">Purpose <span class="muted">(optional)</span></label>
+    <input id="purpose" name="purpose" maxlength="200" value="{{ form.purpose or '' }}"
+           placeholder="e.g. Kubernetes lab practice">
+  </div>
+
+  <div class="actions">
+    <button class="btn" type="submit">Confirm booking</button>
+    <a class="btn ghost" href="{{ url_for('dashboard') }}">Cancel</a>
+  </div>
+</form>
+
+<script>
+  // Greys out slots that are already taken for the chosen lab and date.
+  const lab = document.getElementById('lab_id');
+  const day = document.getElementById('booking_date');
+  async function refresh() {
+    const radios = document.querySelectorAll('#slots input');
+    radios.forEach(r => { r.disabled = false; r.parentElement.classList.remove('taken'); r.parentElement.querySelector('em').textContent = ''; });
+    if (!lab.value || !day.value) return;
+    try {
+      const res = await fetch(`/api/availability?lab_id=${lab.value}&date=${day.value}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      radios.forEach(r => {
+        if (data.booked_slots.includes(parseInt(r.value))) {
+          r.disabled = true; r.checked = false;
+          r.parentElement.classList.add('taken');
+          r.parentElement.querySelector('em').textContent = ' booked';
+        }
+      });
+    } catch (e) { /* the server still validates, so ignore */ }
+  }
+  lab.addEventListener('change', refresh);
+  day.addEventListener('change', refresh);
+  refresh();
+</script>
+{% endblock %}

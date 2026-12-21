@@ -1,0 +1,10 @@
+tests
+k8s
+__pycache__
+*.md
+.pytest_cache
+
+.git
+.env*
+venv
+.venv

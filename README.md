@@ -3,6 +3,45 @@
 A small web service where students book university labs.
 Flask (Python) + PostgreSQL. Same image runs on Docker and Kubernetes.
 
+## Hybrid deployment on Ubuntu
+
+The two Flask replicas run in K3s inside the lab-k3s Docker container.
+PostgreSQL 16 runs directly on the same Ubuntu VM as a user service.
+The application connects to the Docker bridge gateway on port 55432.
+This single-VM setup demonstrates hybrid hosting and shares one failure domain.
+
+After migration, start the existing installation after signing in with:
+
+```bash
+bash scripts/start-hybrid.sh
+```
+
+Open http://localhost:30080. Check the database with
+`systemctl --user status lab-postgres`. The Kubernetes db deployment should
+show 0/0 and labbooking should show 2/2. Do not apply k8s/ or run deploy.sh
+on this cluster after migration. Those files point to the old database.
+
+### One-time migration on another VM
+
+Requires the original running deployment in the default namespace on
+lab-k3s, the matching kubectl context, the default Docker bridge, a user
+systemd session, OpenSSL and PostgreSQL 16 server and client binaries
+in /usr/lib/postgresql/16/bin or ~/.local/share/lab-booking/pg/usr/lib/postgresql/16/bin.
+Check that the K3s node and bridge addresses will remain stable.
+Run these once during a maintenance window. The second script pauses the app.
+
+```bash
+bash scripts/setup-vm-db.sh
+bash scripts/migrate-hybrid.sh
+```
+
+The scripts keep data, a pre-migration dump and private db.env under
+~/.local/share/lab-booking outside Git. Kubernetes uses the lab-vm-db Secret.
+The original db-data volume is a snapshot of the earlier state. Back up the
+current VM database before any rollback. Switching back without synchronizing
+would hide bookings created after migration. If the node address changes,
+update the permitted address in data/pg_hba.conf and restart lab-postgres.
+
 ## Files
 | File | Purpose |
 |---|---|

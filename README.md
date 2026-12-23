@@ -1,101 +1,141 @@
-# SUTech Lab Booking (CET322 project, Education theme)
+# SUTech Lab Booking
 
-A small web service where students book university labs.
-Flask (Python) + PostgreSQL. Same image runs on Docker and Kubernetes.
+Students check lab availability, make reservations and cancel them. Flask serves the interface. PostgreSQL enforces one active reservation per lab and per student in each slot. Use only synthetic data on a private lab network. This teaching app has no login or access control.
 
-## Hybrid deployment on Ubuntu
+![Four lab booking deployments](docs/architecture.png)
 
-The two Flask replicas run in K3s inside the lab-k3s Docker container.
-PostgreSQL 16 runs directly on the same Ubuntu VM as a user service.
-The application connects to the Docker bridge gateway on port 55432.
-This single-VM setup demonstrates hybrid hosting and shares one failure domain.
+See [Table 7](docs/table7.csv), [measurement methods](docs/measurements.md) and [the VirtualBox and Minikube path](docs/virtualbox.md). Our measured deployment used VMware and K3s. Verify the course accepts these substitutions.
 
-After migration, start the existing installation after signing in with:
+## Existing Ubuntu demo
+
+These commands start the already provisioned machine. No deployment scripts are needed. Sign into the Ubuntu desktop first.
 
 ```bash
-bash scripts/start-hybrid.sh
+export PATH="$HOME/.local/bin:$PATH"
+docker start lab-k3s lab-demo-db lab-demo-web
+systemctl --user start lab-postgres lab-vm lab-nginx lab-stage3.socket lab-web.socket
+kubectl -n stage3 get deploy
+kubectl -n default get deploy
 ```
 
-Open http://localhost:30080. Check the database with
-`systemctl --user status lab-postgres`. The Kubernetes db deployment should
-show 0/0 and labbooking should show 2/2. Do not apply k8s/ or run deploy.sh
-on this cluster after migration. Those files point to the old database.
+Open the VM address with ports 15001 (native), 15002 (Docker), 15003 (K3s) or 30080 (hybrid). Check /ready on each. The original default db deployment intentionally stays at zero. Do not reapply the original Stage 3 manifests in default after migration. They point to the previous database.
 
-### One-time migration on another VM
+## Clean Ubuntu 24.04 installation
 
-Requires the original running deployment in the default namespace on
-lab-k3s, the matching kubectl context, the default Docker bridge, a user
-systemd session, OpenSSL and PostgreSQL 16 server and client binaries
-in /usr/lib/postgresql/16/bin or ~/.local/share/lab-booking/pg/usr/lib/postgresql/16/bin.
-Check that the K3s node and bridge addresses will remain stable.
-Run these once during a maintenance window. The second script pauses the app.
+Use a private VM network. Install the following tools on a fresh guest, with Docker Engine available to your user. Install kubectl and Minikube with scripts/install-tools.sh if needed. A new Docker group membership only applies after signing back in.
+
+```bash
+sudo apt update
+sudo apt install -y git curl openssl nginx postgresql-16 postgresql-client-16 python3-venv docker.io
+sudo systemctl enable --now docker postgresql nginx
+sudo usermod -aG docker "$USER"
+```
+
+After signing in again:
+
+```bash
+git clone https://github.com/Aliwalid221/lab-booking.git
+cd lab-booking
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+ip -br -4 addr
+read -rp 'Private VM IPv4: ' VM_IP
+```
+
+### 1. Native VM
+
+Create the lab database once. Choose an individual password at the prompt. The clean installation uses the packaged PostgreSQL server on 5432. The measured VM used an extracted PostgreSQL 16 installation on 55432 and a Unix socket. Both use the same application code.
+
+```bash
+sudo -u postgres createuser --pwprompt labvm
+sudo -u postgres createdb -O labvm labvm
+printf 'server { listen %s:15001; location / { proxy_set_header Host $http_host; proxy_pass http://127.0.0.1:15011; } }\n' "$VM_IP" | sudo tee /etc/nginx/conf.d/labbooking.conf
+sudo nginx -t && sudo systemctl reload nginx
+read -rsp 'Password for labvm: ' DB_PASSWORD; echo
+export DB_PASSWORD
+DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME=labvm DB_USER=labvm SECRET_KEY="$(openssl rand -hex 32)" gunicorn -b 127.0.0.1:15011 app:app
+```
+
+Leave Gunicorn running. Visit http://VM_IP:15001 from the host using the private IP. In another terminal return to the project and set VM_IP again.
+
+### 2. Docker
+
+```bash
+read -rp 'Private VM IPv4: ' VM_IP
+docker build -t labbooking:v2 .
+docker network create lab-demo
+docker volume create lab-demo-data
+export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+docker run -d --name lab-demo-db --network lab-demo -v lab-demo-data:/var/lib/postgresql/data -e POSTGRES_USER=admin -e POSTGRES_DB=mydb -e POSTGRES_PASSWORD postgres:15
+export DB_PASSWORD="$POSTGRES_PASSWORD" SECRET_KEY="$(openssl rand -hex 32)"
+docker run -d --name lab-demo-web --network lab-demo -e DB_HOST=lab-demo-db -e DB_PASSWORD -e SECRET_KEY -p "$VM_IP:15002:5000" labbooking:v2
+unset DB_PASSWORD SECRET_KEY POSTGRES_PASSWORD
+```
+
+Create a booking at port 15002. Run docker restart lab-demo-db and wait for docker exec lab-demo-db pg_isready -U admin -d mydb. Refresh the booking list. Keep the volume and existing containers for subsequent starts.
+
+### 3. Kubernetes
+
+For Minikube use the [separate setup](docs/virtualbox.md). To reproduce the K3s demo on a fresh VM use the following commands. The dedicated kubeconfig avoids changing existing contexts. The node requires privileged Docker on this trusted lab VM. Stage 3 uses port 30083 because the hybrid service will use 30080.
+
+```bash
+docker run -d --name lab-k3s --privileged -v lab-k3s-data:/var/lib/rancher/k3s -p 127.0.0.1:6443:6443 -p 127.0.0.1:30080:30080 -p "$VM_IP:15003:30083" -p "$VM_IP:30080:30080" rancher/k3s:v1.34.3-k3s1 server --disable=traefik,metrics-server,servicelb
+mkdir -p ~/.kube
+umask 077
+export KUBECONFIG="$HOME/.kube/lab-k3s"
+until docker exec lab-k3s kubectl get nodes; do sleep 3; done
+docker exec lab-k3s cat /etc/rancher/k3s/k3s.yaml > "$KUBECONFIG"
+kubectl get nodes
+for image in postgres:15 labbooking:v2; do
+  docker save "$image" | docker exec -i lab-k3s ctr -n k8s.io images import --local --platform linux/amd64 -
+done
+kubectl create namespace stage3
+bash scripts/create-db-secret.sh stage3
+kubectl -n stage3 apply -f k8s/02-postgres.yaml
+sed 's/nodePort: 30080/nodePort: 30083/' k8s/03-app.yaml | kubectl -n stage3 apply -f -
+kubectl -n stage3 rollout status deployment/labbooking
+kubectl -n stage3 get pods,svc,pvc
+```
+
+This x86-64 recipe publishes ports at container creation. The original guest uses systemd socket forwarders instead. The Secret example is a template only. The creation script generates the live password locally. Retain the Secret alongside the volume.
+
+### 4. Hybrid
+
+For a fresh default namespace, first create the migration source. The migration copies default, leaving the stage3 demo separate. Keep KUBECONFIG set in this terminal.
+
+```bash
+bash scripts/create-db-secret.sh default
+kubectl -n default apply -f k8s/
+kubectl -n default rollout status deployment/labbooking
+curl -fsS http://localhost:30080/ready
+```
+
+Add a synthetic booking through the browser before the migration. The next two scripts are **one-time provisioning**, never routine startup. The target is a new user-managed PostgreSQL 16 instance at the Docker bridge gateway on port 55432. On a clean install the native Stage 1 database is on the same VM with a separate instance. The existing demonstration shares one server across two databases. Use a stable bridge address and node IP. The migration briefly pauses the app. It checks all four tables and preserves a dump and the old volume.
 
 ```bash
 bash scripts/setup-vm-db.sh
 bash scripts/migrate-hybrid.sh
+kubectl get deployments
+kubectl exec deploy/labbooking -- printenv DB_HOST DB_PORT
+curl -fsS http://localhost:30080/ready
 ```
 
-The scripts keep data, a pre-migration dump and private db.env under
-~/.local/share/lab-booking outside Git. Kubernetes uses the lab-vm-db Secret.
-The original db-data volume is a snapshot of the earlier state. Back up the
-current VM database before any rollback. Switching back without synchronizing
-would hide bookings created after migration. If the node address changes,
-update the permitted address in data/pg_hba.conf and restart lab-postgres.
+Check the booking again and use the same kubeconfig in future terminals. Back up the current database before any rollback. The original volume lacks later bookings. Regenerate the allowed node IP in the native pg_hba.conf if Docker assigns another address. Keep the private data directory ~/.local/share/lab-booking outside Git.
 
-## Files
-| File | Purpose |
-|---|---|
-| `app.py` | Flask application (routes, validation, DB access) |
-| `schema.sql` | Database structure (tables, constraints, indexes, seed data) |
-| `templates/`, `static/` | GUI (HTML + CSS, no external libraries) |
-| `tests/` | 46 automated test cases (pytest) |
-| `Dockerfile` | Builds image `labbooking:v2` (gunicorn) |
-| `k8s/` | Secret, PVC, database, app (2 replicas), Services |
+### Live scale and recovery
 
-## Database structure
-- `students` (university_id unique, email unique, format checks)
-- `labs` (name unique, capacity 1-200)
-- `time_slots` (4 fixed slots, end > start)
-- `bookings` (FKs to the three tables, status confirmed/cancelled)
-  - partial unique index: one active booking per lab + date + slot
-  - partial unique index: one active booking per student + date + slot
-  - cancelled rows stay for history and free the slot again
-
-## Run with Docker (Stage 2)
 ```bash
-docker build -t labbooking:v2 .
-docker network create appnet
-docker volume create dbdata
-docker run -d --name db --network appnet -e POSTGRES_USER=admin -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=mydb -v dbdata:/var/lib/postgresql/data postgres:15
-docker run -d --name app --network appnet -p 5000:5000 labbooking:v2
+kubectl -n default scale deployment/labbooking --replicas=4
+kubectl -n default rollout status deployment/labbooking
+kubectl -n default get pods
+read -rp 'One web pod chosen by the TA: ' POD
+kubectl -n default delete pod "$POD" --wait=false
+kubectl -n default get pods -w
 ```
-Open http://localhost:5000
 
-## Run the tests
-```bash
-docker run -d --name testdb -e POSTGRES_USER=admin -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=testdb -p 5432:5432 postgres:15
-sleep 8
-python3 -m venv venv && . venv/bin/activate
-pip install -r requirements-dev.txt
-pytest tests -v
-```
-The tests delete bookings and students, so always use the separate `testdb`.
+Refresh the booking list during the replacement. Stop watching with Ctrl+C. Restore two replicas with kubectl -n default scale deployment/labbooking --replicas=2.
 
-## Run on Kubernetes (Stage 3)
-```bash
-minikube start --driver=docker
-minikube image load labbooking:v2
-kubectl apply -f k8s/
-kubectl get pods -w
-minikube service labbooking --url
-```
-Demos: `kubectl scale deployment labbooking --replicas=4`,
-`kubectl delete pod <name>` (self-healing), refresh the page and watch
-the "served by" name in the footer change between pods.
+### Isolated tests
 
-## Shortcut scripts (fewer commands to type)
-```bash
-bash scripts/install-tools.sh   # kubectl + minikube (once)
-bash scripts/deploy.sh          # build, start minikube, deploy, print the URL
-bash scripts/run-tests.sh       # test database + pytest
-```
+Run bash scripts/run-tests.sh on a machine with Docker and Python venv support. Never point the tests at a demo database. Fixtures clear bookings and students before each test. The suite has 38 cases and 46 parameterized runs.

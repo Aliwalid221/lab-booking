@@ -1,0 +1,5 @@
+model,replicas,warm_start_seconds,disk_sample_MiB,idle_RAM_MiB,all_web_stopped,four_web_instances
+Ubuntu VM,1,1.15,135.8,60.5,HTTP 502,Four listeners with Nginx upstream
+Docker,1,6.09,128.8,63.5,Connection refused,Four containers with proxy
+K3s,2,11.68,128.9,136.6,Connection reset,One scale command
+Hybrid,2,11.56,154.7,126.5,Connection closed,One scale command

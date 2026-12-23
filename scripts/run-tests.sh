@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
-# Starts a test database and runs the 46 tests:  bash scripts/run-tests.sh
-set -e
+set -euo pipefail
 cd "$(dirname "$0")/.."
-docker rm -f testdb >/dev/null 2>&1 || true
-docker run -d --name testdb -e POSTGRES_USER=admin -e POSTGRES_PASSWORD=secret \
-  -e POSTGRES_DB=testdb -p 5432:5432 postgres:15
-sleep 10
-python3 -m venv venv
-. venv/bin/activate
-pip install -q flask psycopg2-binary tzdata pytest
-pytest tests -v
+name="lab-tests-$$"
+export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
+docker run --rm -d --name "$name" -e POSTGRES_USER=admin -e POSTGRES_DB=testdb -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:15
+trap 'docker stop "$name" >/dev/null' EXIT
+export DB_PORT=$(docker port "$name" 5432/tcp | cut -d: -f2)
+export DB_HOST=127.0.0.1 DB_NAME=testdb DB_USER=admin DB_PASSWORD="$POSTGRES_PASSWORD"
+for i in {1..30}; do
+  docker exec "$name" pg_isready -h 127.0.0.1 -U admin -d testdb && break
+  sleep 1
+done
+if ! python3 -c 'import pytest, flask, psycopg2' 2>/dev/null; then
+  python3 -m venv .venv
+  source .venv/bin/activate
+  python -m pip install -q -r requirements-dev.txt
+fi
+python3 -m pytest tests -v

@@ -8,3 +8,6 @@ __pycache__
 .env*
 venv
 .venv
+
+docs/*.mp4
+docs/*.srt

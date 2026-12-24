@@ -1,6 +1,6 @@
 # VirtualBox and Minikube reproduction path
 
-This is an alternative setup for a fresh host. The recorded lab used VMware and K3s. A Minikube configuration dry run alone does not demonstrate a cluster. Run these steps on the host with virtualization enabled, outside the existing VMware guest.
+This is an alternative setup for a fresh host. The current video shows Minikube in a VMware guest. These instructions use VirtualBox as an alternative hypervisor. Run these steps on the host with virtualization enabled, outside the existing VMware guest.
 
 1. Create an Ubuntu 24.04 VM in VirtualBox. A suggested allocation is 4 vCPUs, 8 GiB RAM and 40 GiB disk. Use NAT for downloads and a second host-only adapter for host browser access. Record the host-only address from ip -br -4 addr. Limit the demo to your own private network.
 2. Install Docker, Nginx, Python and PostgreSQL as described in the README. Complete the native and Docker stages. Use the Minikube instructions below in place of K3s, keeping the two deployment namespaces separate.

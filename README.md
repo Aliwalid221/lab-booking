@@ -2,9 +2,21 @@
 
 Students check lab availability, make reservations and cancel them. Flask serves the interface. PostgreSQL enforces one active reservation per lab and per student in each slot. Use only synthetic data on a private lab network. This teaching app has no login or access control.
 
-![Four lab booking deployments](docs/architecture.png)
+## Three-minute demo
 
-See [Table 7](docs/table7.csv), [measurement methods](docs/measurements.md) and [the VirtualBox and Minikube path](docs/virtualbox.md). Our measured deployment used VMware and K3s. Verify the course accepts these substitutions.
+[Download the Minikube video (MP4)](https://raw.githubusercontent.com/Aliwalid221/lab-booking/main/docs/CET322-D6-Minikube.mp4) · [English subtitles (SRT)](docs/CET322-D6-Minikube.srt)
+
+The video shows the native Ubuntu app, Docker persistence, Minikube scaling from two to four replicas and a hybrid pod replacement. The hybrid booking remained confirmed in all 37 checks during a separate four-replica rehearsal.
+
+![Four lab booking deployments](docs/minikube-architecture.png)
+
+One warm restart per web tier, timed to the first successful dashboard request with the database and infrastructure already running, gave the following results.
+
+| Native VM | Docker | Minikube | Hybrid |
+|---|---|---|---|
+| 0.31 s | 0.79 s | 8.05 s | 7.32 s |
+
+The live demo uses VMware and Minikube. See the [VirtualBox and Minikube setup](docs/virtualbox.md) for a fresh guest. The earlier K3s experiment has its own [Table 7](docs/table7.csv), [measurement notes](docs/measurements.md) and [diagram](docs/architecture.png).
 
 ## Existing Ubuntu demo
 
@@ -12,13 +24,24 @@ These commands start the already provisioned machine. No deployment scripts are 
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
-docker start lab-k3s lab-demo-db lab-demo-web
+minikube start
+kubectl config use-context minikube
+docker start lab-demo-db lab-demo-web
 systemctl --user start lab-postgres lab-vm lab-nginx lab-stage3.socket lab-web.socket
 kubectl -n stage3 get deploy
 kubectl -n default get deploy
 ```
 
-Open the VM address with ports 15001 (native), 15002 (Docker), 15003 (K3s) or 30080 (hybrid). Check /ready on each. The original default db deployment intentionally stays at zero. Do not reapply the original Stage 3 manifests in default after migration. They point to the previous database.
+Open the VM address with ports 15001 (native), 15002 (Docker), 15003 (Minikube) or 30080 (hybrid). Check /ready on each. The default namespace contains the hybrid web pods. They connect to PostgreSQL on the VM at 192.168.49.1 port 55432 using lab-vm-db. The stage3 namespace keeps its own database pod and PVC. Never apply the whole k8s directory in default. The backed-up K3s cluster should stay stopped.
+
+For the hybrid demo alone, omit the docker start command and start just lab-postgres, lab-stage3.socket and lab-web.socket after Minikube starts. To stop both Minikube deployments while retaining data:
+
+```bash
+systemctl --user stop lab-web.socket lab-web.service lab-stage3.socket lab-stage3.service
+minikube stop
+```
+
+Stop lab-postgres only when the native VM app is also stopped. Never use minikube delete for normal shutdown. The forwarders expect the original node IP 192.168.49.2. If addresses change, check minikube ip, the VM bridge listener, PostgreSQL access rule and socket proxy targets.
 
 ## Clean Ubuntu 24.04 installation
 

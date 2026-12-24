@@ -1,0 +1,181 @@
+1
+00:00:00,500 --> 00:00:04,180
+Two students want the same lab at the
+same time. Our booking service lets one
+
+2
+00:00:04,180 --> 00:00:07,861
+reserve it, and the database prevents a
+second reservation.
+
+3
+00:00:13,000 --> 00:00:16,310
+Follow each row from the browser to the
+database. The last row combines web
+
+4
+00:00:16,310 --> 00:00:19,620
+pods with a database on the virtual
+machine.
+
+5
+00:00:22,500 --> 00:00:26,711
+First, the virtual machine. Here are
+three active services. Nginx receives
+
+6
+00:00:26,711 --> 00:00:30,921
+the request, Gunicorn runs Flask, and
+PostgreSQL stores the bookings. The
+
+7
+00:00:30,921 --> 00:00:35,132
+readiness check tests the database
+connection.
+
+8
+00:00:36,500 --> 00:00:39,987
+The dashboard and booking form use the
+same records. For December twenty
+
+9
+00:00:39,987 --> 00:00:43,474
+seventh, the first morning slot in the
+Cloud Computing Lab is already taken.
+
+10
+00:00:43,474 --> 00:00:46,961
+The booking form disables that option.
+
+11
+00:00:50,500 --> 00:00:53,515
+Next, Docker. Look at this confirmed
+reservation for demo student three two
+
+12
+00:00:53,515 --> 00:00:56,529
+two zero zero one. We will restart the
+database and check the same record
+
+13
+00:00:56,529 --> 00:00:59,544
+again.
+
+14
+00:01:02,500 --> 00:01:06,312
+Both containers belong to the same
+Docker network. The database writes to
+the
+
+15
+00:01:06,312 --> 00:01:10,124
+named volume shown here. We restart the
+database container, wait for it to
+
+16
+00:01:10,124 --> 00:01:13,936
+accept connections, then check the
+application again.
+
+17
+00:01:18,500 --> 00:01:22,117
+The refreshed booking list still shows
+the same date, student, lab, and
+
+18
+00:01:22,117 --> 00:01:25,733
+confirmed status. The restart preserved
+our data.
+
+19
+00:01:28,500 --> 00:01:31,685
+For the third model, a Kubernetes
+Service routes traffic to two copies of
+our
+
+20
+00:01:31,685 --> 00:01:34,870
+web application. PostgreSQL also runs in
+this cluster, with persistent
+
+21
+00:01:34,870 --> 00:01:38,055
+storage.
+
+22
+00:01:40,500 --> 00:01:44,885
+Watch the names in the pod list. We
+start with two web pods and one database
+
+23
+00:01:44,885 --> 00:01:49,269
+pod. We change the desired web replica
+count to four. Once the new pods are
+
+24
+00:01:49,269 --> 00:01:53,654
+ready, the list shows four web pods. The
+database still has just one.
+
+25
+00:02:00,500 --> 00:02:03,882
+In the hybrid model, the same container
+image runs on Kubernetes. PostgreSQL
+
+26
+00:02:03,882 --> 00:02:07,265
+runs directly on Ubuntu. This earlier
+demo booking is our reference for the
+
+27
+00:02:07,265 --> 00:02:10,647
+recovery test.
+
+28
+00:02:14,500 --> 00:02:18,024
+The application connects to the virtual
+machine through its Docker bridge.
+
+29
+00:02:18,024 --> 00:02:21,547
+Here is the database address and port.
+We delete one running web pod. The
+
+30
+00:02:21,547 --> 00:02:25,071
+readiness request succeeds, and
+Kubernetes creates a replacement with a
+
+31
+00:02:25,071 --> 00:02:28,595
+different name. Both pods return to
+ready.
+
+32
+00:02:34,500 --> 00:02:37,766
+After replacement, the booking is still
+confirmed. In our separate four
+
+33
+00:02:37,766 --> 00:02:41,033
+replica rehearsal, all thirty seven
+checks during hybrid recovery also
+
+34
+00:02:41,033 --> 00:02:44,299
+returned the confirmed booking.
+
+35
+00:02:46,500 --> 00:02:50,068
+The native app restarted fastest in our
+trial. Kubernetes took longer to
+
+36
+00:02:50,068 --> 00:02:53,636
+start from zero, but it automatically
+replaced a failed replica while the
+
+37
+00:02:53,636 --> 00:02:57,204
+remaining replicas continued serving
+requests.
